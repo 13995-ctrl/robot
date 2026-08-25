@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ผจญภัยหุ่นยนต์น้อย: ภารกิจขั้นตอนวิธี</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #f0fdf4; /* สีพื้นหลังสว่างๆ */
+            background-image: radial-gradient(#bbf7d0 1px, transparent 1px);
+            background-size: 20px 20px;
+            overflow-x: hidden;
+            touch-action: manipulation;
+        }
+
+        /* ตกแต่งบล็อกคำสั่ง */
+        .command-block {
+            cursor: grab;
+            transition: transform 0.2s, box-shadow 0.2s;
+            user-select: none;
+        }
+        
+        .command-block:active {
+            cursor: grabbing;
+        }
+
+        .command-block:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        /* พื้นที่สำหรับวางคำสั่ง */
+        .drop-zone {
+            min-height: 80px;
+            border: 2px dashed #9ca3af;
+            border-radius: 0.5rem;
+            transition: background-color 0.2s, border-color 0.2s;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            align-content: flex-start;
+        }
+
+        .drop-zone.dragover {
+            background-color: #e0f2fe;
+            border-color: #3b82f6;
+            border-style: solid;
+        }
+
+        .drop-zone .command-block {
+            margin: 0;
+            flex: 0 0 auto;
+        }
+
+        /* แอนิเมชันต่างๆ */
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .animate-pop-in {
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
+            100% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+
+        .target-pulse {
+            animation: pulse-ring 2s infinite;
+        }
+
+        /* Canvas Style */
+        #gameCanvas {
+            background-color: #fff;
+            border-radius: 1rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            max-width: 100%;
+            height: auto;
+            border: 4px solid #cbd5e1;
+        }
+
+        /* Modal Overlay */
+        .modal-overlay {
+            backdrop-filter: blur(4px);
+        }
+        
+        /* สไตล์สำหรับ Scrollbar ในพื้นที่ทำงาน */
+        .workspace-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+        .workspace-scroll::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+            border-radius: 4px;
+        }
+        .workspace-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        .workspace-scroll::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        /* สีบล็อกตามประเภท */
+        .block-move { background-color: #3b82f6; color: white; } /* Blue */
+        .block-turn { background-color: #8b5cf6; color: white; } /* Purple */
+        .block-action { background-color: #f59e0b; color: white; } /* Orange */
+        .block-loop { background-color: #ef4444; color: white; } /* Red - สำหรับด่านยาก */
+    </style>
+</head>
+<body class="text-gray-800 h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="bg-white shadow-md p-4 flex justify-between items-center z-10 sticky top-0">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-500 text-white p-2 rounded-full w-10 h-10 flex items-center justify-center shadow-lg">
+                <i class="fa-solid fa-robot text-xl"></i>
+            </div>
+            <h1 class="text-2xl font-bold text-blue-700 hidden sm:block">ผจญภัยหุ่นยนต์น้อย</h1>
+        </div>
+        
+        <div class="flex items-center gap-4 text-lg font-semibold bg-gray-100 px-4 py-2 rounded-full shadow-inner hidden" id="status-bar">
+            <div class="flex items-center gap-2 text-yellow-500">
+                <i class="fa-solid fa-star"></i>
+                <span id="score-display">0</span>
+            </div>
+            <div class="w-px h-6 bg-gray-300"></div>
+            <div class="flex items-center gap-2 text-blue-500">
+                <i class="fa-solid fa-layer-group"></i>
+                <span>ด่าน: <span id="level-display">1</span>/5</span>
+            </div>
+        </div>
+
+        <div>
+            <button onclick="showStartScreen()" class="text-gray-500 hover:text-blue-500 transition" title="หน้าหลัก">
+                <i class="fa-solid fa-house text-xl"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- หน้าต่างเริ่มต้น (Start Screen) -->
+    <div id="start-screen" class="flex-1 flex items-center justify-center p-4 bg-gradient-to-b from-blue-50 to-green-50 z-20 absolute inset-0 pt-20">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl max-w-2xl w-full text-center animate-pop-in border-4 border-blue-200">
+            <div class="text-6xl mb-6 text-blue-500 bounce">
+                <i class="fa-solid fa-robot fa-bounce" style="--fa-animation-duration: 2s;"></i>
+            </div>
+            <h1 class="text-4xl md:text-5xl font-bold text-blue-800 mb-4">เรียนรู้ "ขั้นตอนวิธี" <br><span class="text-2xl md:text-3xl text-green-600">(Algorithm)</span></h1>
+            
+            <div class="bg-blue-50 p-6 rounded-2xl mb-8 text-left border-l-4 border-blue-500">
+                <h3 class="text-xl font-bold text-blue-700 mb-2"><i class="fa-solid fa-lightbulb text-yellow-500 mr-2"></i> ขั้นตอนวิธีคืออะไร?</h3>
+                <p class="text-gray-700 text-lg leading-relaxed">
+                    <strong>ขั้นตอนวิธี (Algorithm)</strong> คือ ลำดับขั้นตอนการทำงานที่ชัดเจน เพื่อแก้ปัญหาหรือทำเป้าหมายให้สำเร็จ 
+                    เหมือนกับการทำตามสูตรอาหาร หรือการบอกทางให้หุ่นยนต์เดินไปหยิบของทีละก้าว!
+                </p>
+            </div>
+
+            <div class="flex flex-col sm:flex-row justify-center gap-4">
+                <button onclick="startGame()" class="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-bold py-4 px-10 rounded-full text-2xl shadow-lg transform transition hover:scale-105">
+                    <i class="fa-solid fa-play mr-2"></i> เริ่มเล่นเลย!
+                </button>
+            </div>
+            
+            <div class="mt-8 text-gray-500 font-semibold">
+                <i class="fa-solid fa-trophy text-yellow-400 mr-1"></i> คะแนนสูงสุดของคุณ: <span id="high-score-display" class="text-blue-600 text-xl">0</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- พื้นที่เล่นเกมหลัก (ซ่อนไว้ตอนเริ่ม) -->
+    <main id="game-container" class="flex-1 flex flex-col lg:flex-row overflow-hidden hidden p-4 gap-4 max-w-7xl mx-auto w-full">
+        
+        <!-- ฝั่งซ้าย: พื้นที่แสดงผล (Canvas) และคำใบ้ -->
+        <div class="w-full lg:w-7/12 flex flex-col gap-4">
+            <!-- ส่วนหัวของด่าน -->
+            <div class="bg-white p-4 rounded-2xl shadow-sm flex justify-between items-center border border-gray-100">
+                <div>
+                    <h2 id="level-title" class="text-xl font-bold text-blue-800">ด่านที่ 1: เดินหน้าคว้าดาว</h2>
+                    <p id="level-desc" class="text-gray-600 text-sm">พาหุ่นยนต์เดินไปเก็บดาวให้ได้!</p>
+                </div>
+                <button onclick="showHint()" class="bg-yellow-100 text-yellow-700 hover:bg-yellow-200 px-4 py-2 rounded-full font-semibold transition flex items-center gap-2">
+                    <i class="fa-regular fa-lightbulb"></i> <span class="hidden sm:inline">คำใบ้</span>
+                </button>
+            </div>
+
+            <!-- Canvas สำหรับวาดเกม -->
+            <div id="canvas-container" class="flex-1 flex items-center justify-center bg-emerald-50 rounded-2xl p-2 relative transition-colors duration-500">
+                <canvas id="gameCanvas" width="500" height="500" class="max-w-full max-h-full object-contain"></canvas>
+                
+                <!-- Overlay ตอนทำงาน -->
+                <div id="running-overlay" class="absolute inset-0 bg-white/50 backdrop-blur-sm rounded-2xl hidden flex items-center justify-center z-10">
+                    <div class="text-2xl font-bold text-blue-600 flex items-center gap-3 bg-white px-6 py-3 rounded-full shadow-lg">
+                        <i class="fa-solid fa-cog fa-spin"></i> หุ่นยนต์กำลังทำงาน...
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ฝั่งขวา: พื้นที่เขียนคำสั่ง (Workspace) -->
+        <div class="w-full lg:w-5/12 bg-white rounded-2xl shadow-md border border-gray-200 flex flex-col overflow-hidden">
+            
+            <!-- คลังคำสั่ง (Toolbox) -->
+            <div class="bg-gray-50 p-4 border-b border-gray-200">
+                <h3 class="text-lg font-bold text-gray-700 mb-3 flex items-center gap-2">
+                    <i class="fa-solid fa-cubes text-blue-500"></i> กล่องคำสั่ง <span class="text-xs font-normal text-gray-500">(ลากเพื่อใช้งาน)</span>
+                </h3>
+                <div id="toolbox" class="flex flex-wrap gap-2">
+                    <!-- บล็อกคำสั่งจะถูกสร้างที่นี่โดย JS ตามด่าน -->
+                </div>
+            </div>
+
+            <!-- พื้นที่สำหรับวางคำสั่ง (Workspace) -->
+            <div class="p-4 flex-1 flex flex-col">
+                <div class="flex justify-between items-center mb-2">
+                    <h3 class="text-lg font-bold text-gray-700 flex items-center gap-2">
+                        <i class="fa-solid fa-clipboard-list text-green-500"></i> ลำดับคำสั่ง
+                    </h3>
+                    <button onclick="clearWorkspace()" class="text-red-500 hover:bg-red-50 px-3 py-1 rounded-md text-sm transition font-medium">
+                        <i class="fa-solid fa-trash-can mr-1"></i> ลบทั้งหมด
+                    </button>
+                </div>
+                
+                <div class="bg-gray-50 rounded-xl p-4 flex-1 border-2 border-gray-200 border-dashed relative workspace-scroll overflow-y-auto">
+                    <div id="workspace-dropzone" class="drop-zone w-full min-h-full pb-10 flex flex-col gap-2 p-2">
+                        <!-- คำสั่งที่ถูกลากมาจะอยู่ที่นี่ -->
+                        <!-- Placeholder -->
+                        <div id="empty-workspace-msg" class="absolute inset-0 flex flex-col items-center justify-center text-gray-400 pointer-events-none">
+                            <i class="fa-solid fa-arrow-down text-3xl mb-2 opacity-50"></i>
+                            <p>ลากคำสั่งมาวางที่นี่</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ปุ่มควบคุมการทำงาน -->
+            <div class="p-4 bg-gray-50 border-t border-gray-200 flex gap-3">
+                <button id="btn-run" onclick="runCode()" class="flex-1 bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-xl shadow-md transition transform hover:-translate-y-1 flex justify-center items-center gap-2 text-lg">
+                    <i class="fa-solid fa-play"></i> เริ่มทำงาน
+                </button>
+                <button id="btn-reset" onclick="resetLevel()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 px-4 rounded-xl shadow-sm transition flex justify-center items-center" title="รีเซ็ตตำแหน่ง">
+                    <i class="fa-solid fa-rotate-right text-lg"></i>
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal: ด่านสำเร็จ -->
+    <div id="modal-success" class="fixed inset-0 bg-black/60 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-2xl transform scale-95 transition-transform duration-300" id="modal-success-content">
+            <div class="text-7xl mb-4">🎉</div>
+            <h2 class="text-3xl font-bold text-green-600 mb-2">ยอดเยี่ยมมาก!</h2>
+            <p class="text-gray-600 mb-6 text-lg" id="success-msg">หุ่นยนต์ทำภารกิจสำเร็จแล้ว</p>
+            
+            <div class="flex justify-center gap-2 mb-8 text-yellow-400 text-4xl" id="star-container">
+                <i class="fa-solid fa-star animate-bounce" style="animation-delay: 0.1s;"></i>
+                <i class="fa-solid fa-star animate-bounce" style="animation-delay: 0.2s;"></i>
+                <i class="fa-solid fa-star animate-bounce" style="animation-delay: 0.3s;"></i>
+            </div>
+
+            <div class="flex gap-4 justify-center">
+                <button onclick="closeModal('modal-success'); resetLevel()" class="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-full transition">
+                    <i class="fa-solid fa-rotate-right mr-2"></i> เล่นอีกครั้ง
+                </button>
+                <button onclick="nextLevel()" id="btn-next-level" class="px-8 py-3 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-full shadow-lg transition transform hover:scale-105">
+                    ด่านต่อไป <i class="fa-solid fa-arrow-right ml-2"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: ล้มเหลว/แก้ไข -->
+    <div id="modal-fail" class="fixed inset-0 bg-black/60 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-2xl">
+            <div class="text-6xl mb-4 text-orange-500">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h2 class="text-2xl font-bold text-gray-800 mb-2">เกือบไปแล้ว!</h2>
+            <p class="text-gray-600 mb-6 text-lg" id="fail-msg">หุ่นยนต์ยังไปไม่ถึงเป้าหมาย ลองตรวจสอบลำดับคำสั่งดูอีกครั้งนะ</p>
+            
+            <button onclick="closeModal('modal-fail'); resetLevel()" class="px-8 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-full shadow-lg transition w-full">
+                <i class="fa-solid fa-wrench mr-2"></i> แก้ไขคำสั่ง
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal: คำใบ้ -->
+    <div id="modal-hint" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl border-t-4 border-yellow-400 relative">
+            <button onclick="closeModal('modal-hint')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-700">
+                <i class="fa-solid fa-xmark text-xl"></i>
+            </button>
+            <div class="flex items-center gap-3 mb-4">
+                <div class="bg-yellow-100 p-3 rounded-full text-yellow-600">
+                    <i class="fa-solid fa-lightbulb text-2xl"></i>
+                </div>
+                <h2 class="text-xl font-bold text-gray-800">คำใบ้</h2>
+            </div>
+            <p class="text-gray-700 mb-6 bg-yellow-50 p-4 rounded-lg border border-yellow-100" id="hint-text">
+                ลองให้หุ่นยนต์เดินหน้าไปก่อน 2 ก้าวดูสิ!
+            </p>
+            <button onclick="closeModal('modal-hint')" class="w-full py-3 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-xl transition">
+                เข้าใจแล้ว!
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal: จบเกม -->
+    <div id="modal-finish" class="fixed inset-0 bg-black/80 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-gradient-to-b from-blue-500 to-purple-600 rounded-3xl p-10 max-w-lg w-full text-center shadow-2xl text-white">
+            <div class="text-7xl mb-4 animate-bounce">🏆</div>
+            <h2 class="text-4xl font-bold mb-4 text-yellow-300">เก่งมาก! คุณทำสำเร็จ</h2>
+            <p class="mb-6 text-xl text-blue-100">คุณผ่านภารกิจทั้งหมดแล้ว และเรียนรู้เรื่องขั้นตอนวิธี (Algorithm) ได้อย่างยอดเยี่ยม!</p>
+            
+            <div class="bg-white/20 rounded-2xl p-6 mb-8 backdrop-blur-sm">
+                <div class="text-sm uppercase tracking-wider text-blue-200 mb-1">คะแนนรวมของคุณ</div>
+                <div class="text-5xl font-bold text-yellow-400" id="final-score">0</div>
+            </div>
+
+            <button onclick="showStartScreen(); closeModal('modal-finish');" class="px-10 py-4 bg-white text-blue-700 hover:bg-blue-50 font-bold rounded-full shadow-lg transition text-xl">
+                <i class="fa-solid fa-house mr-2"></i> กลับหน้าหลัก
+            </button>
+        </div>
+    </div>
+
+    <!-- Audio Elements (ใช้ Base64 สั้นๆ แทน URL ภายนอกเพื่อความชัวร์ หรือใช้ Web Audio API) -->
+    <!-- เพื่อหลีกเลี่ยงปัญหา URL เราจะใช้ Tone.js หรือสร้างเสียงสังเคราะห์ง่ายๆ ด้วย Web Audio API ใน JS -->
+
+    <script>
+        // === การตั้งค่าเกมและตัวแปรหลัก ===
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let TILE_SIZE = 50; // ขนาดเริ่มต้น จะคำนวณใหม่ตามขนาดจอ
+        let GRID_SIZE = 10; // ตาราง 10x10
+
+        // สีของ Grid
+        const COLOR_BG = '#f8fafc';
+        const COLOR_GRID = '#e2e8f0';
+        
+        // ตัวแปร State
+        let currentLevel = 0;
+        let score = 0;
+        let isRunning = false;
+        let robot = { x: 0, y: 0, dir: 'E' }; // dir: N, E, S, W
+        let animationQueue = [];
+        let draggedBlock = null;
+
+        // ดึงคะแนนสูงสุดจาก LocalStorage
+        let highScore = localStorage.getItem('algorithmGameHighScore') || 0;
+        document.getElementById('high-score-display').innerText = highScore;
+
+        // คำจำกัดความของคำสั่ง (Blocks)
+        const COMMANDS = {
+            'forward': { id: 'forward', text: 'เดินหน้า', class: 'block-move', icon: 'fa-arrow-up', action: moveForward },
+            'forward2': { id: 'forward2', text: 'เดินหน้า 2 ก้าว', class: 'block-move', icon: 'fa-angles-up', action: moveForward2 },
+            'backward': { id: 'backward', text: 'ถอยหลัง', class: 'block-move', icon: 'fa-arrow-down', action: moveBackward },
+            'turnLeft': { id: 'turnLeft', text: 'หันซ้าย', class: 'block-turn', icon: 'fa-rotate-left', action: () => turn('L') },
+            'turnRight': { id: 'turnRight', text: 'หันขวา', class: 'block-turn', icon: 'fa-rotate-right', action: () => turn('R') },
+            'collect': { id: 'collect', text: 'เก็บของ', class: 'block-action', icon: 'fa-hand-sparkles', action: collectItem },
+            'jump': { id: 'jump', text: 'กระโดด', class: 'block-action', icon: 'fa-frog', action: jumpOver }
+        };
+
+        // ทิศทาง: 0=N, 1=E, 2=S, 3=W
+        const DIRS = ['N', 'E', 'S', 'W'];
+        const DIR_VECTORS = {
+            'N': {dx: 0, dy: -1},
+            'E': {dx: 1, dy: 0},
+            'S': {dx: 0, dy: 1},
+            'W': {dx: -1, dy: 0}
+        };
+
+        // ข้อมูลด่าน (Levels)
+        const levels = [
+            {
+                id: 1,
+                title: "ด่านที่ 1: เดินหน้าคว้าดาว",
+                desc: "ลากคำสั่ง 'เดินหน้า' และ 'เก็บของ' เพื่อพาหุ่นยนต์ไปเก็บดาว",
+                hint: "หุ่นยนต์หันหน้าไปทางขวาอยู่แล้ว ลองนับช่องดูว่าต้องเดินหน้ากี่ครั้ง แล้วอย่าลืมคำสั่งเก็บของนะ!",
+                gridW: 6, gridH: 4,
+                start: {x: 1, y: 2, dir: 'E'},
+                target: {x: 4, y: 2, type: 'star'},
+                obstacles: [],
+                availableBlocks: ['forward', 'collect'],
+                perfectSteps: 4,
+                themeType: 'forest',
+                theme: { bg1: 'rgba(255, 255, 255, 0.6)', bg2: 'rgba(209, 250, 229, 0.6)', grid: '#34d399', containerBg: 'bg-emerald-50' }
+            },
+            {
+                id: 2,
+                title: "ด่านที่ 2: เลี้ยวให้ถูกทาง",
+                desc: "ดาวอยู่ด้านบน! ต้องใช้คำสั่งหันทิศทางด้วย",
+                hint: "เดินหน้าไปก่อน จากนั้นต้อง 'หันซ้าย' แล้วเดินหน้าต่อ",
+                gridW: 6, gridH: 6,
+                start: {x: 2, y: 4, dir: 'E'},
+                target: {x: 2, y: 1, type: 'star'},
+                obstacles: [ {x: 3, y: 4, type: 'rock'}, {x: 3, y: 3, type: 'rock'} ],
+                availableBlocks: ['forward', 'turnLeft', 'turnRight', 'collect'],
+                perfectSteps: 5,
+                themeType: 'candy',
+                theme: { bg1: 'rgba(255, 255, 255, 0.7)', bg2: 'rgba(252, 231, 243, 0.7)', grid: '#f472b6', containerBg: 'bg-pink-50' }
+            },
+            {
+                id: 3,
+                title: "ด่านที่ 3: หลบหลีกสิ่งกีดขวาง",
+                desc: "ทางตรงไปไม่ได้ มีหินขวางอยู่ วางแผนเดินอ้อมหินกันเถอะ",
+                hint: "ลองเดินขึ้นบน (หันซ้าย -> เดินหน้า) แล้วค่อยหันขวาเพื่อเดินผ่านหินไป",
+                gridW: 8, gridH: 5,
+                start: {x: 1, y: 2, dir: 'E'},
+                target: {x: 6, y: 2, type: 'star'},
+                obstacles: [ {x: 3, y: 1, type: 'rock'}, {x: 3, y: 2, type: 'rock'}, {x: 3, y: 3, type: 'rock'} ],
+                availableBlocks: ['forward', 'forward2', 'turnLeft', 'turnRight', 'collect'],
+                perfectSteps: 7,
+                themeType: 'snow',
+                theme: { bg1: 'rgba(255, 255, 255, 0.8)', bg2: 'rgba(224, 242, 254, 0.7)', grid: '#7dd3fc', containerBg: 'bg-sky-50' }
+            },
+            {
+                id: 4,
+                title: "ด่านที่ 4: พลังแห่งการกระโดด",
+                desc: "มีหลุมขวางทางอยู่! ใช้คำสั่ง 'กระโดด' ข้ามไปเลย",
+                hint: "เดินไปให้ถึงหน้าหลุม แล้วใช้คำสั่ง 'กระโดด' เพื่อข้ามไป 2 ช่อง",
+                gridW: 8, gridH: 4,
+                start: {x: 1, y: 2, dir: 'E'},
+                target: {x: 6, y: 2, type: 'star'},
+                obstacles: [{x: 4, y: 2, type: 'pit'}],
+                availableBlocks: ['forward', 'forward2', 'jump', 'collect'],
+                perfectSteps: 4,
+                themeType: 'space',
+                theme: { bg1: 'rgba(255, 255, 255, 0.1)', bg2: 'rgba(30, 41, 59, 0.4)', grid: '#94a3b8', containerBg: 'bg-slate-800' }
+            },
+            {
+                id: 5,
+                title: "ด่านที่ 5: เขาวงกตขนาดเล็ก",
+                desc: "ด่านสุดท้าย! วางแผนให้ดีเพื่อหาทางออกจากเขาวงกตเพื่อไปเก็บถ้วยรางวัล",
+                hint: "มองภาพรวมก่อน ลำดับคือ: หน้า เลี้ยวขวา หน้า เลี้ยวซ้าย หน้า เลี้ยวซ้าย หน้า...",
+                gridW: 7, gridH: 7,
+                start: {x: 1, y: 1, dir: 'E'},
+                target: {x: 5, y: 5, type: 'trophy'},
+                obstacles: [
+                    {x: 2, y: 1, type: 'wall'}, {x: 2, y: 2, type: 'wall'}, 
+                    {x: 4, y: 2, type: 'wall'}, {x: 4, y: 3, type: 'wall'}, {x: 4, y: 4, type: 'wall'},
+                    {x: 2, y: 4, type: 'wall'}, {x: 2, y: 5, type: 'wall'}, {x: 3, y: 5, type: 'wall'}
+                ],
+                availableBlocks: ['forward', 'forward2', 'turnLeft', 'turnRight', 'collect'],
+                perfectSteps: 10,
+                themeType: 'castle',
+                theme: { bg1: 'rgba(255, 255, 255, 0.2)', bg2: 'rgba(139, 92, 246, 0.2)', grid: '#a78bfa', containerBg: 'bg-indigo-950' } 
+            }
+        ];
+
+        // State ของด่านปัจจุบัน
+        let levelData = null;
+        let isCollected = false;
+
+        // === Web Audio API สำหรับเสียงประกอบ ===
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'click') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'step') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'collect') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+                osc.frequency.setValueAtTime(1200, audioCtx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+            } else if (type === 'error') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(150, audioCtx.currentTime + 0.2);
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.2);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+            } else if (type === 'success') {
+                // เล่นเป็นคอร์ดหรือลำดับ
+                [440, 554, 659, 880].forEach((freq, i) => {
+                    const oscS = audioCtx.createOscillator();
+                    const gainS = audioCtx.createGain();
+                    oscS.connect(gainS); gainS.connect(audioCtx.destination);
+                    oscS.type = 'sine';
+                    oscS.frequency.value = freq;
+                    gainS.gain.setValueAtTime(0, audioCtx.currentTime + i*0.1);
+                    gainS.gain.linearRampToValueAtTime(0.2, audioCtx.currentTime + i*0.1 + 0.05);
+                    gainS.gain.linearRampToValueAtTime(0, audioCtx.currentTime + i*0.1 + 0.4);
+                    oscS.start(audioCtx.currentTime + i*0.1);
+                    oscS.stop(audioCtx.currentTime + i*0.1 + 0.4);
+                });
+            }
+        }
+
+        function showStartScreen() {
+            document.getElementById('start-screen').classList.remove('hidden');
+            document.getElementById('game-container').classList.add('hidden');
+            document.getElementById('status-bar').classList.add('hidden');
+        }
+
+        function startGame() {
+            playSound('click');
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('game-container').classList.remove('hidden');
+            document.getElementById('status-bar').classList.remove('hidden');
+            
+            // รีเซ็ตเกมใหม่
+            score = 0;
+            currentLevel = 0;
+            updateScoreDisplay();
+            loadLevel(currentLevel);
+        }
+
+        function loadLevel(index) {
+            levelData = JSON.parse(JSON.stringify(levels[index])); // Deep copy เพื่อป้องกันข้อมูลต้นฉบับพัง
+            GRID_SIZE = Math.max(levelData.gridW, levelData.gridH);
+            
+            // อัปเดต UI ข้อความ
+            document.getElementById('level-title').innerText = levelData.title;
+            document.getElementById('level-desc').innerText = levelData.desc;
+            document.getElementById('level-display').innerText = (index + 1);
+            document.getElementById('hint-text').innerText = levelData.hint;
+            
+            // อัปเดตสีพื้นหลัง Container ให้ตรงกับธีม
+            const container = document.getElementById('canvas-container');
+            container.className = `flex-1 flex items-center justify-center rounded-2xl p-2 relative transition-colors duration-500 ${levelData.theme.containerBg}`;
+            
+            // ล้าง Workspace
+            clearWorkspace();
+            
+            // สร้าง Toolbox ใหม่ตามที่ด่านกำหนด
+            buildToolbox(levelData.availableBlocks);
+            
+            resizeCanvas(); // จะเรียก drawGame() ด้านใน
+            resetLevel();
+        }
+
+        function resetLevel() {
+            if(isRunning) return; // ไม่ให้รีเซ็ตตอนวิ่งอยู่
+            playSound('click');
+            robot = { x: levelData.start.x, y: levelData.start.y, dir: levelData.start.dir };
+            isCollected = false;
+            animationQueue = [];
+            drawGame();
+        }
+
+        function nextLevel() {
+            playSound('click');
+            closeModal('modal-success');
+            currentLevel++;
+            if (currentLevel < levels.length) {
+                loadLevel(currentLevel);
+            } else {
+                // จบเกม
+                document.getElementById('final-score').innerText = score;
+                openModal('modal-finish');
+                
+                // อัปเดต High Score
+                if (score > highScore) {
+                    highScore = score;
+                    localStorage.setItem('algorithmGameHighScore', highScore);
+                    document.getElementById('high-score-display').innerText = highScore;
+                }
+            }
+        }
+
+        function buildToolbox(availableBlocks) {
+            const toolbox = document.getElementById('toolbox');
+            toolbox.innerHTML = '';
+            
+            availableBlocks.forEach(cmdId => {
+                const cmd = COMMANDS[cmdId];
+                const block = createBlockElement(cmdId, cmd.text, cmd.class, cmd.icon, true);
+                toolbox.appendChild(block);
+            });
+        }
+
+        function createBlockElement(id, text, className, icon, isTemplate = false) {
+            const div = document.createElement('div');
+            // เพิ่ม w-full ตอนอยู่ใน workspace เพื่อให้เรียงต่อกันเป็นบรรทัด
+            const baseClasses = `command-block ${className} px-4 py-2 rounded-lg shadow-sm font-semibold flex items-center gap-2 border-b-4 border-black/20`;
+            div.className = isTemplate ? baseClasses : baseClasses + " w-[calc(100%-8px)] flex-row justify-start mb-1"; 
+            
+            if(isTemplate) {
+                div.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${text}</span>`;
+                // สำเนาบล็อกเมื่อลากออกจาก Toolbox
+                div.draggable = true;
+                div.dataset.type = id;
+                div.addEventListener('dragstart', handleDragStartTemplate);
+            } else {
+                div.innerHTML = `
+                    <div class="flex items-center gap-2 flex-1 pointer-events-none">
+                        <i class="fa-solid ${icon}"></i> <span>${text}</span>
+                    </div>
+                    <button class="delete-btn text-white/70 hover:text-white p-1 rounded hover:bg-black/10 transition">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                `;
+                div.draggable = true;
+                div.dataset.type = id;
+                div.addEventListener('dragstart', handleDragStartWorkspace);
+                div.addEventListener('dragend', handleDragEnd);
+                
+                // ปุ่มลบ
+                div.querySelector('.delete-btn').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    playSound('click');
+                    div.remove();
+                    checkEmptyWorkspace();
+                });
+            }
+            return div;
+        }
+
+        // Drag & Drop Logic
+        const dropzone = document.getElementById('workspace-dropzone');
+        
+        function handleDragStartTemplate(e) {
+            draggedBlock = e.target;
+            e.dataTransfer.setData('text/plain', e.target.dataset.type);
+            e.dataTransfer.effectAllowed = 'copy';
+        }
+
+        function handleDragStartWorkspace(e) {
+            draggedBlock = e.target;
+            e.dataTransfer.setData('text/plain', 'move'); // flag ว่าย้าย
+            setTimeout(() => e.target.classList.add('opacity-50'), 0);
+        }
+
+        function handleDragEnd(e) {
+            e.target.classList.remove('opacity-50');
+            draggedBlock = null;
+            checkEmptyWorkspace();
+        }
+
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copyMove';
+            dropzone.classList.add('dragover');
+            
+            // หาตำแหน่งที่จะแทรก
+            const afterElement = getDragAfterElement(dropzone, e.clientY);
+            const draggable = document.querySelector('.command-block.opacity-50');
+            
+            if (draggable) {
+                if (afterElement == null) {
+                    dropzone.appendChild(draggable);
+                } else {
+                    dropzone.insertBefore(draggable, afterElement);
+                }
+            }
+        });
+
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('dragover');
+        });
+
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('dragover');
+            playSound('click');
+
+            const type = e.dataTransfer.getData('text/plain');
+            
+            if (type !== 'move' && COMMANDS[type]) {
+                // สร้าง block ใหม่ถ้าลากมาจาก Toolbox
+                const cmd = COMMANDS[type];
+                const newBlock = createBlockElement(type, cmd.text, cmd.class, cmd.icon, false);
+                
+                const afterElement = getDragAfterElement(dropzone, e.clientY);
+                if (afterElement == null) {
+                    dropzone.appendChild(newBlock);
+                } else {
+                    dropzone.insertBefore(newBlock, afterElement);
+                }
+            }
+            checkEmptyWorkspace();
+        });
+
+        function getDragAfterElement(container, y) {
+            const draggableElements = [...container.querySelectorAll('.command-block:not(.opacity-50):not(#empty-workspace-msg)')];
+
+            return draggableElements.reduce((closest, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = y - box.top - box.height / 2;
+                if (offset < 0 && offset > closest.offset) {
+                    return { offset: offset, element: child };
+                } else {
+                    return closest;
+                }
+            }, { offset: Number.NEGATIVE_INFINITY }).element;
+        }
+
+        function checkEmptyWorkspace() {
+            const blocks = dropzone.querySelectorAll('.command-block:not(#empty-workspace-msg)');
+            const msg = document.getElementById('empty-workspace-msg');
+            if (blocks.length > 0) {
+                msg.classList.add('hidden');
+            } else {
+                msg.classList.remove('hidden');
+            }
+        }
+
+        function clearWorkspace() {
+            playSound('click');
+            const blocks = dropzone.querySelectorAll('.command-block:not(#empty-workspace-msg)');
+            blocks.forEach(b => b.remove());
+            checkEmptyWorkspace();
+        }
+
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            // ปรับขนาดให้เป็นสี่เหลี่ยมจัตุรัสตามความกว้างหรือสูงของ container
+            const size = Math.min(container.clientWidth, 500); 
+            canvas.width = size;
+            canvas.height = size;
+            
+            // คำนวณขนาดช่อง (Tile) ตาม Grid ด่านปัจจุบัน
+            TILE_SIZE = size / Math.max(levelData.gridW, levelData.gridH);
+            
+            drawGame();
+        }
+
+        window.addEventListener('resize', () => {
+            if(!document.getElementById('game-container').classList.contains('hidden')) {
+                resizeCanvas();
+            }
+        });
+
+        // ==========================================
+        // ระบบตกแต่งฉากพื้นหลัง (Environment Art)
+        // ==========================================
+        function drawCloud(ctx, x, y, size) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.arc(x + size * 0.8, y - size * 0.4, size * 0.8, 0, Math.PI * 2);
+            ctx.arc(x + size * 1.5, y, size * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawTree(ctx, x, y, size) {
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(x - size * 0.15, y, size * 0.3, size);
+            ctx.fillStyle = '#228B22';
+            ctx.beginPath();
+            ctx.arc(x, y, size * 0.8, 0, Math.PI * 2);
+            ctx.arc(x - size * 0.5, y + size * 0.3, size * 0.7, 0, Math.PI * 2);
+            ctx.arc(x + size * 0.5, y + size * 0.3, size * 0.7, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawPineTree(ctx, x, y, size, isSnowy) {
+            ctx.fillStyle = '#5C4033';
+            ctx.fillRect(x - size * 0.15, y, size * 0.3, size);
+            ctx.fillStyle = isSnowy ? '#E0F7FA' : '#006400';
+            for (let i = 0; i < 3; i++) {
+                ctx.beginPath();
+                ctx.moveTo(x, y - size * 0.8 + (i * size * 0.4));
+                ctx.lineTo(x - size * 0.8 + (i * size * 0.2), y + size * 0.5 + (i * size * 0.3));
+                ctx.lineTo(x + size * 0.8 - (i * size * 0.2), y + size * 0.5 + (i * size * 0.3));
+                ctx.fill();
+            }
+        }
+
+        function drawLollipop(ctx, x, y, size, color) {
+            ctx.fillStyle = '#FFF';
+            ctx.fillRect(x - size * 0.1, y, size * 0.2, size * 1.5);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFF';
+            ctx.lineWidth = size * 0.2;
+            ctx.beginPath();
+            ctx.arc(x, y, size * 0.6, 0, Math.PI);
+            ctx.stroke();
+        }
+
+        function drawPlanet(ctx, x, y, size) {
+            ctx.fillStyle = '#FF7F50';
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(200, 200, 200, 0.7)';
+            ctx.lineWidth = size * 0.2;
+            ctx.beginPath();
+            ctx.ellipse(x, y, size * 1.6, size * 0.4, Math.PI / 6, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        function drawEnvironment(ctx, w, h, themeType) {
+            if (themeType === 'forest') {
+                let grad = ctx.createLinearGradient(0, 0, 0, h);
+                grad.addColorStop(0, '#87CEEB');
+                grad.addColorStop(1, '#E0F6FF');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, w, h);
+                
+                ctx.fillStyle = '#90EE90';
+                ctx.beginPath();
+                ctx.moveTo(0, h * 0.7);
+                ctx.quadraticCurveTo(w / 2, h * 0.5, w, h * 0.8);
+                ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+
+                drawCloud(ctx, w * 0.2, h * 0.15, 30);
+                drawCloud(ctx, w * 0.8, h * 0.2, 40);
+                drawTree(ctx, w * 0.1, h * 0.6, 50);
+                drawTree(ctx, w * 0.85, h * 0.65, 60);
+                
+            } else if (themeType === 'candy') {
+                ctx.fillStyle = '#FFE4E1';
+                ctx.fillRect(0, 0, w, h);
+                
+                ctx.fillStyle = '#FFB6C1';
+                ctx.beginPath();
+                ctx.moveTo(0, h * 0.6);
+                ctx.quadraticCurveTo(w * 0.4, h * 0.4, w * 0.7, h * 0.9);
+                ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+
+                ctx.fillStyle = '#DDA0DD';
+                ctx.beginPath();
+                ctx.moveTo(w, h * 0.5);
+                ctx.quadraticCurveTo(w * 0.5, h * 0.6, 0, h * 0.9);
+                ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+
+                drawLollipop(ctx, w * 0.15, h * 0.5, 25, '#FF1493');
+                drawLollipop(ctx, w * 0.85, h * 0.6, 30, '#00BFFF');
+                drawLollipop(ctx, w * 0.5, h * 0.3, 15, '#FFD700');
+
+            } else if (themeType === 'snow') {
+                ctx.fillStyle = '#1E3A8A';
+                ctx.fillRect(0, 0, w, h);
+                
+                ctx.fillStyle = '#FEF08A';
+                ctx.beginPath(); ctx.arc(w * 0.8, h * 0.2, 40, 0, Math.PI * 2); ctx.fill();
+
+                ctx.fillStyle = '#F8FAFC';
+                ctx.beginPath();
+                ctx.moveTo(0, h * 0.65);
+                ctx.quadraticCurveTo(w / 2, h * 0.5, w, h * 0.75);
+                ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+
+                drawPineTree(ctx, w * 0.15, h * 0.55, 60, true);
+                drawPineTree(ctx, w * 0.9, h * 0.6, 50, true);
+                
+                ctx.fillStyle = '#FFF';
+                for(let i=0; i<30; i++) {
+                    ctx.beginPath(); 
+                    ctx.arc(((i * 47) + (Date.now()/50)) % w, ((i * 83) + (Date.now()/30)) % h, 2, 0, Math.PI*2); 
+                    ctx.fill();
+                }
+
+            } else if (themeType === 'space') {
+                ctx.fillStyle = '#0F172A';
+                ctx.fillRect(0, 0, w, h);
+                
+                ctx.fillStyle = '#FFF';
+                for(let i=0; i<40; i++) {
+                    ctx.beginPath(); 
+                    ctx.arc((Math.sin(i*11) * 0.5 + 0.5) * w, (Math.cos(i*13) * 0.5 + 0.5) * h, Math.random() * 2, 0, Math.PI*2); 
+                    ctx.fill();
+                }
+
+                drawPlanet(ctx, w * 0.8, h * 0.25, 40);
+                
+                ctx.fillStyle = '#475569';
+                ctx.beginPath();
+                ctx.moveTo(0, h * 0.8);
+                ctx.quadraticCurveTo(w / 2, h * 0.7, w, h * 0.85);
+                ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+
+            } else if (themeType === 'castle') {
+                ctx.fillStyle = '#334155';
+                ctx.fillRect(0, 0, w, h);
+                
+                ctx.strokeStyle = '#1E293B';
+                ctx.lineWidth = 3;
+                for(let y=0; y<h; y+=60) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+                    for(let x=(y/60)%2*40; x<w; x+=80) {
+                        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y+60); ctx.stroke();
+                    }
+                }
+
+                const drawTorch = (tx, ty) => {
+                    ctx.fillStyle = '#78350F';
+                    ctx.fillRect(tx - 5, ty, 10, 40);
+                    const flicker = (Date.now() % 500) > 250 ? 5 : 0;
+                    ctx.fillStyle = '#F59E0B';
+                    ctx.beginPath();
+                    ctx.moveTo(tx, ty - 20 - flicker);
+                    ctx.quadraticCurveTo(tx + 15, ty, tx, ty + 10);
+                    ctx.quadraticCurveTo(tx - 15, ty, tx, ty - 20 - flicker);
+                    ctx.fill();
+                };
+
+                drawTorch(w * 0.15, h * 0.3);
+                drawTorch(w * 0.85, h * 0.3);
+            }
+        }
+
+        function drawGame() {
+            if(!levelData) return;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. วาดสภาพแวดล้อมพื้นหลัง (ฉากตกแต่ง)
+            drawEnvironment(ctx, canvas.width, canvas.height, levelData.themeType);
+
+            // คำนวณ offset เพื่อให้อยู่ตรงกลาง
+            const gridPixelW = levelData.gridW * TILE_SIZE;
+            const gridPixelH = levelData.gridH * TILE_SIZE;
+            const offsetX = (canvas.width - gridPixelW) / 2;
+            const offsetY = (canvas.height - gridPixelH) / 2;
+
+            ctx.save();
+            ctx.translate(offsetX, offsetY);
+
+            const theme = levelData.theme || { bg1: 'rgba(240,249,255,0.8)', bg2: 'rgba(224,242,254,0.8)', grid: '#e2e8f0' };
+
+            // 2. วาดตาราง (Grid) แบบโปร่งแสงเล็กน้อยให้เห็นฉากหลัง
+            for (let x = 0; x < levelData.gridW; x++) {
+                for (let y = 0; y < levelData.gridH; y++) {
+                    ctx.fillStyle = (x + y) % 2 === 0 ? theme.bg1 : theme.bg2;
+                    ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                    
+                    ctx.strokeStyle = theme.grid;
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                }
+            }
+
+            // 3. วาดเป้าหมาย
+            if (!isCollected) {
+                drawTarget(levelData.target.x, levelData.target.y, levelData.target.type);
+            } else {
+                ctx.fillStyle = 'rgba(252, 211, 77, 0.5)';
+                ctx.beginPath();
+                ctx.arc(levelData.target.x * TILE_SIZE + TILE_SIZE/2, levelData.target.y * TILE_SIZE + TILE_SIZE/2, TILE_SIZE/3, 0, Math.PI*2);
+                ctx.fill();
+            }
+
+            // 4. วาดสิ่งกีดขวาง
+            levelData.obstacles.forEach(obs => {
+                drawObstacle(obs.x, obs.y, obs.type);
+            });
+
+            // 5. วาดหุ่นยนต์
+            drawRobot(robot.x, robot.y, robot.dir);
+
+            ctx.restore();
+
+            // เรียกใช้ Animation Loop เพื่ออัปเดตฉากพื้นหลังอย่างต่อเนื่อง
+            if(!isRunning) {
+                requestAnimationFrame(drawGame);
+            }
+        }
+
+        function drawRobot(gx, gy, dir) {
+            const x = gx * TILE_SIZE + TILE_SIZE / 2;
+            const y = gy * TILE_SIZE + TILE_SIZE / 2;
+            const size = TILE_SIZE * 0.7;
+
+            ctx.save();
+            ctx.translate(x, y);
+            
+            // หมุนหุ่นยนต์ตามทิศ
+            let angle = 0;
+            if (dir === 'E') angle = Math.PI / 2;
+            if (dir === 'S') angle = Math.PI;
+            if (dir === 'W') angle = -Math.PI / 2;
+            ctx.rotate(angle);
+
+            // วาดตัวหุ่นยนต์ (น่ารักๆ)
+            // เงา
+            ctx.fillStyle = 'rgba(0,0,0,0.2)';
+            ctx.beginPath();
+            ctx.ellipse(0, size/2.5, size/2.2, size/6, 0, 0, Math.PI*2);
+            ctx.fill();
+
+            // ล้อ
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(-size/2, -size/3, size/4, size/1.5);
+            ctx.fillRect(size/4, -size/3, size/4, size/1.5);
+
+            // ตัวถัง
+            ctx.fillStyle = '#3b82f6';
+            ctx.beginPath();
+            ctx.roundRect(-size/2.5, -size/2.5, size/1.25, size/1.2, 5);
+            ctx.fill();
+            
+            // หัว
+            ctx.fillStyle = '#bfdbfe';
+            ctx.beginPath();
+            ctx.arc(0, -size/3, size/3.5, 0, Math.PI*2);
+            ctx.fill();
+
+            // ตา
+            ctx.fillStyle = '#1e3a8a';
+            ctx.beginPath();
+            ctx.arc(-size/8, -size/2.5, size/12, 0, Math.PI*2); // ซ้าย
+            ctx.arc(size/8, -size/2.5, size/12, 0, Math.PI*2);  // ขวา
+            ctx.fill();
+            
+            // ไฟหน้า
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(0, -size/1.5, size/8, 0, Math.PI*2);
+            ctx.fill();
+
+            // เสาอากาศ
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, size/2); // ชี้ไปด้านหลัง (N) ในพิกัดที่หมุนแล้ว
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function drawTarget(gx, gy, type) {
+            const x = gx * TILE_SIZE + TILE_SIZE / 2;
+            const y = gy * TILE_SIZE + TILE_SIZE / 2;
+            const size = TILE_SIZE * 0.5;
+
+            ctx.save();
+            ctx.translate(x, y);
+
+            if (type === 'star') {
+                // วาดดาว
+                ctx.fillStyle = '#fbbf24';
+                // หมุนดาว
+                const rot = (Date.now() / 1000) % (Math.PI * 2);
+                ctx.rotate(rot);
+                
+                ctx.beginPath();
+                for (let i = 0; i < 5; i++) {
+                    ctx.lineTo(Math.cos((18 + i * 72) / 180 * Math.PI) * size,
+                               -Math.sin((18 + i * 72) / 180 * Math.PI) * size);
+                    ctx.lineTo(Math.cos((54 + i * 72) / 180 * Math.PI) * (size/2),
+                               -Math.sin((54 + i * 72) / 180 * Math.PI) * (size/2));
+                }
+                ctx.closePath();
+                ctx.fill();
+                
+                // เส้นขอบดาว
+                ctx.strokeStyle = '#d97706';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+            } else if (type === 'trophy') {
+                ctx.font = `${size*1.5}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('🏆', 0, 0);
+            }
+
+            ctx.restore();
+        }
+
+        function drawObstacle(gx, gy, type) {
+            const x = gx * TILE_SIZE;
+            const y = gy * TILE_SIZE;
+            const themeType = levelData.themeType;
+            
+            if (type === 'rock') {
+                if (themeType === 'candy') {
+                    // ก้อนช็อกโกแลต
+                    ctx.fillStyle = '#5C3A21';
+                    ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+                    ctx.fillStyle = '#4A2F1D';
+                    ctx.fillRect(x + 10, y + 10, TILE_SIZE - 20, TILE_SIZE - 20);
+                } else if (themeType === 'snow') {
+                    // ก้อนน้ำแข็ง
+                    ctx.fillStyle = 'rgba(173, 216, 230, 0.8)';
+                    ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.beginPath(); ctx.arc(x + 12, y + 12, TILE_SIZE/10, 0, Math.PI*2); ctx.fill();
+                } else {
+                    // หินปกติ
+                    ctx.fillStyle = '#94a3b8';
+                    ctx.beginPath();
+                    ctx.arc(x + TILE_SIZE/2, y + TILE_SIZE/2, TILE_SIZE/2.5, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.fillStyle = '#cbd5e1';
+                    ctx.beginPath();
+                    ctx.arc(x + TILE_SIZE/2.5, y + TILE_SIZE/2.5, TILE_SIZE/5, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            } else if (type === 'pit') {
+                if (themeType === 'space') {
+                    // หลุมอุกกาบาตเรืองแสง
+                    ctx.fillStyle = '#000000';
+                    ctx.beginPath();
+                    ctx.ellipse(x + TILE_SIZE/2, y + TILE_SIZE/2, TILE_SIZE/2.2, TILE_SIZE/2.2, 0, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#8B5CF6';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                } else {
+                    // หลุมปกติ
+                    ctx.fillStyle = '#1e293b';
+                    ctx.beginPath();
+                    ctx.ellipse(x + TILE_SIZE/2, y + TILE_SIZE/2, TILE_SIZE/2.2, TILE_SIZE/3, 0, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#475569';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+            } else if (type === 'wall') {
+                ctx.fillStyle = '#b91c1c'; // อิฐแดง
+                ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+                ctx.strokeStyle = '#7f1d1d';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(x+2, y+TILE_SIZE/2); ctx.lineTo(x+TILE_SIZE-2, y+TILE_SIZE/2);
+                ctx.moveTo(x+TILE_SIZE/2, y+2); ctx.lineTo(x+TILE_SIZE/2, y+TILE_SIZE/2);
+                ctx.stroke();
+            }
+        }
+
+        function runCode() {
+            if (isRunning) return;
+            
+            const blocks = document.querySelectorAll('#workspace-dropzone .command-block:not(#empty-workspace-msg)');
+            if (blocks.length === 0) {
+                alertCustom('กรุณาวางคำสั่งก่อนเริ่มทำงาน!');
+                return;
+            }
+
+            // เริ่มกระบวนการ
+            isRunning = true;
+            document.getElementById('running-overlay').classList.remove('hidden');
+            resetLevelStateOnly(); // รีเซ็ตเฉพาะตำแหน่ง ไม่รีเซ็ตภาพวาดทันที
+            
+            // อ่านคำสั่งจาก UI
+            let commands = [];
+            blocks.forEach(block => {
+                commands.push(block.dataset.type);
+            });
+
+            // สร้างคิวการจำลองผล
+            simulateCommands(commands);
+            
+            // เริ่มเล่นแอนิเมชันจากคิว
+            playAnimationQueue();
+        }
+
+        function resetLevelStateOnly() {
+             robot = { x: levelData.start.x, y: levelData.start.y, dir: levelData.start.dir };
+             isCollected = false;
+             animationQueue = [];
+        }
+
+        // จำลองการทำงานเพื่อสร้างเฟรมแอนิเมชัน
+        function simulateCommands(commands) {
+            // บันทึกสถานะเริ่มต้นเป็นเฟรมแรก
+            pushStateToQueue();
+
+            let failed = false;
+
+            for (let i = 0; i < commands.length; i++) {
+                if (failed) break;
+                
+                const cmd = commands[i];
+                if (COMMANDS[cmd]) {
+                    failed = !COMMANDS[cmd].action(); // รัน logic, ถ้า false คือชน/พัง
+                    pushStateToQueue(i); // บันทึกสถานะหลังทำคำสั่ง
+                }
+            }
+            
+            // ตรวจสอบเงื่อนไขชนะที่เฟรมสุดท้าย
+            let isWin = false;
+            if (!failed && isCollected) {
+                isWin = true;
+            }
+            
+            // ใส่ผลลัพธ์ในคิวสุดท้าย
+            animationQueue.push({ result: isWin ? 'win' : 'fail', commandsLength: commands.length });
+        }
+
+        // ฟังก์ชัน Logic ของคำสั่งต่างๆ (คืนค่า true ถ้าทำสำเร็จ, false ถ้าทำไม่ได้/ชน)
+        function moveForward() {
+            const vec = DIR_VECTORS[robot.dir];
+            return tryMove(robot.x + vec.dx, robot.y + vec.dy);
+        }
+        
+        function moveBackward() {
+            const vec = DIR_VECTORS[robot.dir];
+            return tryMove(robot.x - vec.dx, robot.y - vec.dy);
+        }
+
+        function moveForward2() {
+            const vec = DIR_VECTORS[robot.dir];
+            // ตรวจสอบและเดินก้าวแรก
+            if (!tryMove(robot.x + vec.dx, robot.y + vec.dy)) {
+                return false; // ถ้าก้าวแรกเจอสิ่งกีดขวาง ให้หยุดทันที
+            }
+            // ถ้าก้าวแรกผ่าน ค่อยเดินก้าวที่สอง
+            return tryMove(robot.x + vec.dx, robot.y + vec.dy);
+        }
+
+        function jumpOver() {
+            const vec = DIR_VECTORS[robot.dir];
+            // กระโดดข้าม 1 ช่อง (ไปลงช่องที่ 2)
+            return tryMove(robot.x + vec.dx * 2, robot.y + vec.dy * 2);
+        }
+
+        function turn(direction) {
+            let idx = DIRS.indexOf(robot.dir);
+            if (direction === 'L') {
+                idx = (idx - 1 + 4) % 4;
+            } else if (direction === 'R') {
+                idx = (idx + 1) % 4;
+            }
+            robot.dir = DIRS[idx];
+            return true;
+        }
+
+        function collectItem() {
+            if (robot.x === levelData.target.x && robot.y === levelData.target.y && !isCollected) {
+                isCollected = true;
+                return true;
+            }
+            return false; // เก็บว่าว
+        }
+
+        function tryMove(newX, newY) {
+            // เช็คขอบ
+            if (newX < 0 || newX >= levelData.gridW || newY < 0 || newY >= levelData.gridH) {
+                return false;
+            }
+            // เช็คสิ่งกีดขวาง
+            for (let obs of levelData.obstacles) {
+                if (obs.x === newX && obs.y === newY) {
+                    if (obs.type !== 'pit') return false; // ชนหิน/กำแพง
+                    // ถ้าเป็นหลุม เดินลงไปตาย (ยกเว้น jumpOver จะไม่เรียก check ช่องระหว่างทาง แต่เรียกปลายทางเลย)
+                    // กรณีนี้ถ้าปลายทางเป็นหลุม ก็ตายอยู่ดี
+                    return false; 
+                }
+            }
+            // ย้ายสำเร็จ
+            robot.x = newX;
+            robot.y = newY;
+            return true;
+        }
+
+        function pushStateToQueue(activeBlockIndex = -1) {
+            animationQueue.push({
+                x: robot.x,
+                y: robot.y,
+                dir: robot.dir,
+                isCollected: isCollected,
+                activeBlock: activeBlockIndex
+            });
+        }
+
+        function playAnimationQueue() {
+            let frameIdx = 0;
+            const blocks = document.querySelectorAll('#workspace-dropzone .command-block:not(#empty-workspace-msg)');
+            
+            // รีเซ็ตไฮไลต์บล็อก
+            blocks.forEach(b => b.classList.remove('ring-4', 'ring-yellow-400', 'scale-105'));
+
+            function nextFrame() {
+                if (frameIdx >= animationQueue.length) {
+                    finishExecution(false);
+                    return;
+                }
+
+                const frame = animationQueue[frameIdx];
+
+                if (frame.result) {
+                    // เฟรมสรุปผล
+                    finishExecution(frame.result === 'win', frame.commandsLength);
+                    return;
+                }
+
+                // อัปเดต State เกมเพื่อวาด
+                robot.x = frame.x;
+                robot.y = frame.y;
+                robot.dir = frame.dir;
+                isCollected = frame.isCollected;
+                
+                // ไฮไลต์บล็อกคำสั่งที่กำลังทำงาน
+                blocks.forEach((b, i) => {
+                    if (i === frame.activeBlock) {
+                        b.classList.add('ring-4', 'ring-yellow-400', 'scale-105');
+                        // เสียงขยับ
+                        if(COMMANDS[b.dataset.type].class === 'block-action') playSound('collect');
+                        else playSound('step');
+                    } else {
+                        b.classList.remove('ring-4', 'ring-yellow-400', 'scale-105');
+                    }
+                });
+
+                drawGame();
+
+                frameIdx++;
+                // ความเร็วของแอนิเมชัน (หน่วงเวลา)
+                setTimeout(nextFrame, 500); 
+            }
+
+            nextFrame();
+        }
+
+        function finishExecution(isWin, stepsUsed = 0) {
+            isRunning = false;
+            document.getElementById('running-overlay').classList.add('hidden');
+            
+            // ลบไฮไลต์บล็อกทั้งหมด
+            document.querySelectorAll('#workspace-dropzone .command-block').forEach(b => {
+                b.classList.remove('ring-4', 'ring-yellow-400', 'scale-105');
+            });
+
+            if (isWin) {
+                playSound('success');
+                // คำนวณคะแนน
+                let stars = 3;
+                let stepDiff = stepsUsed - levelData.perfectSteps;
+                if (stepDiff > 2) stars = 1;
+                else if (stepDiff > 0) stars = 2;
+
+                const levelScore = stars * 100;
+                score += levelScore;
+                updateScoreDisplay();
+
+                // อัปเดต UI Modal
+                const starHTML = Array(3).fill('').map((_, i) => 
+                    `<i class="fa-solid fa-star ${i < stars ? 'text-yellow-400' : 'text-gray-300'} animate-bounce" style="animation-delay: ${i*0.1}s;"></i>`
+                ).join('');
+                document.getElementById('star-container').innerHTML = starHTML;
+                document.getElementById('success-msg').innerText = `คุณทำสำเร็จด้วยคำสั่ง ${stepsUsed} ขั้นตอน!\nได้คะแนนด่านนี้ ${levelScore} คะแนน`;
+                
+                if (currentLevel === levels.length - 1) {
+                    document.getElementById('btn-next-level').innerHTML = `ดูผลสรุป <i class="fa-solid fa-trophy ml-2"></i>`;
+                } else {
+                    document.getElementById('btn-next-level').innerHTML = `ด่านต่อไป <i class="fa-solid fa-arrow-right ml-2"></i>`;
+                }
+                
+                openModal('modal-success');
+            } else {
+                playSound('error');
+                openModal('modal-fail');
+            }
+        }
+
+        function updateScoreDisplay() {
+            document.getElementById('score-display').innerText = score;
+        }
+
+        function showHint() {
+            openModal('modal-hint');
+        }
+
+        function openModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.remove('hidden');
+            // Animate content
+            const content = modal.firstElementChild;
+            if(content && content.classList.contains('scale-95')) {
+                setTimeout(() => content.classList.replace('scale-95', 'scale-100'), 10);
+            }
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            const content = modal.firstElementChild;
+            if(content && content.classList.contains('scale-100')) {
+                content.classList.replace('scale-100', 'scale-95');
+                setTimeout(() => modal.classList.add('hidden'), 300);
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        // แทนที่ alert พื้นฐานเพื่อความสวยงาม
+        function alertCustom(msg) {
+            document.getElementById('fail-msg').innerText = msg;
+            openModal('modal-fail');
+        }
+
+        // เริ่มต้นเมื่อโหลดหน้าเสร็จ
+        window.onload = () => {
+            // วาดอะไรบางอย่างบน Canvas หน้าแรกให้สวยๆ เป็น Background ก็ได้ถ้าต้องการ
+            // ปัจจุบันซ่อน Canvas ไว้ใน start-screen เลยไม่ต้องทำ
+            
+            // สร้างดาวตกในพื้นหลัง start-screen เล็กน้อย
+            setInterval(() => {
+                if(document.getElementById('start-screen').classList.contains('hidden')) return;
+                const star = document.createElement('i');
+                star.className = 'fa-solid fa-star text-yellow-300 absolute opacity-30 text-xs';
+                star.style.left = Math.random() * 100 + 'vw';
+                star.style.top = '-20px';
+                star.style.transition = 'all 3s linear';
+                document.getElementById('start-screen').appendChild(star);
+                
+                setTimeout(() => {
+                    star.style.top = '100vh';
+                    star.style.left = (parseFloat(star.style.left) - 20) + 'vw';
+                }, 50);
+                
+                setTimeout(() => star.remove(), 3000);
+            }, 1500);
+        };
+
+    </script>
+</body>
+</html>
